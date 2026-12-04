@@ -3,6 +3,13 @@
 Every release needs a section `## <version>` here (the release workflow fails without one).
 The section becomes the GitHub release text and is shown in the app after the update.
 
+## 0.3.2
+
+Fixes.
+
+- Shorts start with sound, also when the Shorts tab is opened before the page has finished loading; muting a Short yourself is kept
+- The Shorts progress bar can be dragged while the Short plays, not only when it is paused
+
 ## 0.3.1
 
 New.

@@ -28,11 +28,24 @@
     }));
   } catch (e) { /* storage unavailable */ }
 
-  /** Unmute through the player API (keeps YouTube's own state in sync) and the element. */
+  // The user muted on purpose (Shorts have a mute button): leave it muted on this page.
+  let lastTapAt = 0;
+  let userMutedOn = '';
+  document.addEventListener('pointerdown', () => { lastTapAt = Date.now(); }, true);
+
+  /**
+   * Unmute through the player API (keeps YouTube's own state in sync) and the element.
+   * Watch pages and Shorts: both autoplay muted on m.youtube (Shorts in the feed WebView, e.g.
+   * when the Shorts tab is opened before the page has seen a tap).
+   */
   function unmute() {
-    if (!location.pathname.startsWith('/watch')) return;
-    const player = document.getElementById('movie_player');
-    const video = document.querySelector('video');
+    const shorts = location.pathname.startsWith('/shorts');
+    if (!shorts && !location.pathname.startsWith('/watch')) return;
+    if (userMutedOn === location.pathname) return;
+    const player = shorts
+      ? document.getElementById('shorts-player') || document.querySelector('.html5-video-player')
+      : document.getElementById('movie_player');
+    const video = (player && player.querySelector('video')) || document.querySelector('video');
     if (!video || isAd(player)) return; // the ad fallback mutes ads on purpose
     let apiMuted = false;
     try { apiMuted = !!(player && player.isMuted && player.isMuted()); } catch (e) { /* not ready */ }
@@ -43,13 +56,25 @@
     } catch (e) { /* player API not ready */ }
     video.muted = false;
     if (video.volume < 0.05) video.volume = 1;
-    TT && TT.log('unmuted (api muted: ' + apiMuted + ')');
+    TT && TT.log('unmuted ' + (shorts ? 'short' : 'video') + ' (api muted: ' + apiMuted + ')');
   }
 
   // Media events don't bubble, but they can be caught in the capture phase on document.
   for (const type of ['play', 'playing', 'loadeddata', 'volumechange']) {
-    document.addEventListener(type, (e) => { if (e.target instanceof HTMLVideoElement) unmute(); }, true);
+    document.addEventListener(type, (e) => {
+      const v = e.target;
+      if (!(v instanceof HTMLVideoElement)) return;
+      // Muted right after a tap = the user's own choice (mute button), not autoplay.
+      if (type === 'volumechange' && v.muted && Date.now() - lastTapAt < 1500) {
+        userMutedOn = location.pathname;
+        return;
+      }
+      if (type === 'volumechange' && !v.muted && userMutedOn === location.pathname) userMutedOn = '';
+      unmute();
+    }, true);
   }
+  // Another Short / video: the user's mute was for that one (official app: Shorts unmute again).
+  window.addEventListener('tt:navigate', () => { userMutedOn = ''; });
   // YouTube may re-mute later (new video in the same page, after ads, player re-init).
   setInterval(unmute, 1000);
 
