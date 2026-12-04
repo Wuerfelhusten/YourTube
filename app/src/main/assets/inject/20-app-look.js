@@ -195,4 +195,24 @@
       userStyle.textContent = cmd.css || '';
     });
   }
+
+  // Profile picture for the native "You" tab: m.youtube keeps it in the data of its own (hidden)
+  // tab bar, already for the active (brand) channel. Sent whenever it changes.
+  if (TT && TT_CONFIG.role === 'feed') {
+    let lastAvatar = null;
+    setInterval(() => {
+      const bar = document.querySelector('ytm-pivot-bar-renderer');
+      const items = (bar && bar.data && bar.data.items) || [];
+      let url = '';
+      for (const it of items) {
+        const r = it.pivotBarItemRenderer;
+        if (!r || r.pivotIdentifier !== 'FElibrary') continue;
+        const m = /https:[^"]*(?:yt3\.ggpht|googleusercontent)[^"]*/.exec(JSON.stringify(r));
+        if (m) url = m[0];
+      }
+      if (!bar || url === lastAvatar) return;
+      lastAvatar = url;
+      TT.post('avatar', { url });
+    }, 2000);
+  }
 })();

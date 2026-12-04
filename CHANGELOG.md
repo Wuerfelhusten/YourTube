@@ -3,6 +3,13 @@
 Every release needs a section `## <version>` here (the release workflow fails without one).
 The section becomes the GitHub release text and is shown in the app after the update.
 
+## 0.4.0
+
+New.
+
+- Signed in, the "You" tab shows your profile picture (of the active channel) like the official app
+- The "YouTube" top bar brand uses YouTube's own wordmark instead of a plain bold font, like on the website
+
 ## 0.3.2
 
 Fixes.

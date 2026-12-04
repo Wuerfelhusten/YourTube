@@ -6,6 +6,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -143,7 +146,8 @@ fun AppShell(
     // No Surface in this tree, so set the content color explicitly (else text/icons stay black in dark mode).
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
     Row(Modifier.fillMaxSize().background(chromeBg)) {
-        if (wide && page.showsTabBar) TabRail(page, appSettings.showShortsTab, onSelect = holder::selectTab)
+        val avatar = state.avatarUrl.takeIf { state.signedIn && it.isNotEmpty() }
+        if (wide && page.showsTabBar) TabRail(page, appSettings.showShortsTab, avatar, onSelect = holder::selectTab)
 
         Column(Modifier.weight(1f).fillMaxHeight()) {
             if (page.showsTopBar) {
@@ -176,7 +180,7 @@ fun AppShell(
             }
 
             if (tabBarShown) {
-                TabBar(page, appSettings.showShortsTab, onSelect = holder::selectTab)
+                TabBar(page, appSettings.showShortsTab, avatar, onSelect = holder::selectTab)
             } else {
                 Spacer(Modifier.fillMaxWidth().windowInsetsBottomHeight(WindowInsets.navigationBars))
             }
@@ -355,9 +359,22 @@ private fun tabSpecs(): List<TabSpec> = listOf(
 
 private val TabBarHeight = 56.dp
 
+/** Signed in, the "You" tab shows the channel's profile picture like the official app (ringed when selected). */
+@Composable
+private fun TabIcon(spec: TabSpec, selected: Boolean, avatar: String?) {
+    if (spec.tab == Tab.YOU && avatar != null) {
+        val ring = if (selected) Modifier.border(1.5.dp, LocalContentColor.current, CircleShape).padding(2.5.dp) else Modifier.padding(1.dp)
+        Box(Modifier.size(26.dp).then(ring)) {
+            RemoteImage(avatar, Modifier.fillMaxSize().clip(CircleShape))
+        }
+    } else {
+        Icon(spec.icon(selected), contentDescription = null, modifier = Modifier.size(24.dp))
+    }
+}
+
 /** Compact bottom bar like the official app (56dp, small labels), not the 80dp Material bar. */
 @Composable
-private fun TabBar(page: Page, showShorts: Boolean, onSelect: (Tab) -> Unit) {
+private fun TabBar(page: Page, showShorts: Boolean, avatar: String?, onSelect: (Tab) -> Unit) {
     val selected = Tab.of(page)
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -369,7 +386,7 @@ private fun TabBar(page: Page, showShorts: Boolean, onSelect: (Tab) -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
                 ) {
-                    Icon(spec.icon(sel), contentDescription = null, modifier = Modifier.size(24.dp))
+                    TabIcon(spec, sel, avatar)
                     Text(stringResource(spec.label), fontSize = 10.sp, maxLines = 1,
                         fontWeight = if (sel) FontWeight.Medium else FontWeight.Normal)
                 }
@@ -379,14 +396,14 @@ private fun TabBar(page: Page, showShorts: Boolean, onSelect: (Tab) -> Unit) {
 }
 
 @Composable
-private fun TabRail(page: Page, showShorts: Boolean, onSelect: (Tab) -> Unit) {
+private fun TabRail(page: Page, showShorts: Boolean, avatar: String?, onSelect: (Tab) -> Unit) {
     val selected = Tab.of(page)
     NavigationRail(containerColor = MaterialTheme.colorScheme.surface, modifier = Modifier.statusBarsPadding()) {
         for (spec in tabSpecs().filter { showShorts || it.tab != Tab.SHORTS }) {
             NavigationRailItem(
                 selected = spec.tab == selected,
                 onClick = { onSelect(spec.tab) },
-                icon = { Icon(spec.icon(spec.tab == selected), contentDescription = null) },
+                icon = { TabIcon(spec, spec.tab == selected, avatar) },
                 label = { Text(stringResource(spec.label)) },
             )
         }

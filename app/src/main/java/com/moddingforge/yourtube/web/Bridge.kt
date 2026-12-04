@@ -19,6 +19,10 @@ sealed interface BridgeMessage {
     @Serializable @SerialName("session")
     data class Session(val loggedIn: Boolean = false, val pageId: String = "") : BridgeMessage
 
+    /** Profile picture of the active channel (empty = none / signed out). */
+    @Serializable @SerialName("avatar")
+    data class Avatar(val url: String = "") : BridgeMessage
+
     @Serializable @SerialName("navigation")
     data class Navigation(val url: String, val title: String = "") : BridgeMessage
 

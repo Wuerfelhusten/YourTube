@@ -44,6 +44,8 @@ data class WebState(
     val bridgeReady: Boolean = false,
     /** A Google account is signed in to YouTube (based on the session cookies). */
     val signedIn: Boolean = false,
+    /** Profile picture of the signed-in channel, from the page; empty if unknown. */
+    val avatarUrl: String = "",
     /** Round-trip time of the last ping, -1 if none yet. */
     val bridgePingMs: Long = -1,
     /** Bumped when the WebView had to be recreated (renderer crash). */
@@ -552,6 +554,7 @@ class WebViewHolder(
     private fun onBridgeMessage(msg: BridgeMessage) {
         when (msg) {
             is BridgeMessage.Session -> onSession(msg)
+            is BridgeMessage.Avatar -> _state.update { it.copy(avatarUrl = msg.url) }
             is BridgeMessage.Ready -> {
                 Log.i(Bridge.TAG, "ready v${msg.version} @ ${msg.url}")
                 _state.update { it.copy(bridgeReady = true) }

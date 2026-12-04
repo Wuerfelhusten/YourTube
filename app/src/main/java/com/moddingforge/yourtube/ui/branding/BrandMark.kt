@@ -67,9 +67,15 @@ fun BrandMark(brand: BrandSpec, modifier: Modifier = Modifier) {
                 true
             } ?: false
         }
+        if (brand.mode == "youtube") {
+            // YouTube's own wordmark (YouTube Sans), not a font: same proportions as on the website.
+            Spacer(Modifier.width(2.dp))
+            Icon(painterResource(R.drawable.ic_brand_youtube_wordmark), contentDescription = "YouTube",
+                modifier = Modifier.size(width = 62.dp, height = 20.dp))
+            return@Row
+        }
         val text = when (brand.mode) {
             "default" -> "YourTube"
-            "youtube" -> "YouTube"
             "premium" -> "Premium"
             else -> brand.text.trim()
         }
