@@ -3,6 +3,13 @@
 Every release needs a section `## <version>` here (the release workflow fails without one).
 The section becomes the GitHub release text and is shown in the app after the update.
 
+## 0.4.1
+
+Fixes.
+
+- Much less battery and data use in the background: with the screen off or another app open, the picture drops to the lowest quality after 15 seconds (the sound stays the same) and returns when you come back
+- A paused video no longer keeps the app busy in the background
+
 ## 0.4.0
 
 New.

@@ -126,6 +126,10 @@ sealed interface BridgeCommand {
         val autoFloor: String = "",
     ) : BridgeCommand
 
+    /** Player: the app is not visible (background, screen off) - the picture drops to the lowest quality. */
+    @Serializable @SerialName("player-background")
+    data class PlayerBackground(val on: Boolean) : BridgeCommand
+
     /** Player tools sheet: loop on/off, set speed, set quality now (not as default). */
     /** Player: open the comments and scroll to [commentId] ("parent" or "parent.reply"), from an lc= link. */
     @Serializable @SerialName("open-comment")

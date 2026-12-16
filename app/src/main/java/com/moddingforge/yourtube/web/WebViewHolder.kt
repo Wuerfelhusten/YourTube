@@ -313,6 +313,7 @@ class WebViewHolder(
     }
 
     fun send(command: BridgeCommand) {
+        if (suspended && isVideoCommand(command)) wake() // play from the notification / headset
         val f = film
         if (f != null && _filmVideoId.value != null && isVideoCommand(command)) f.send(command) else bridge.send(command)
     }
@@ -404,7 +405,11 @@ class WebViewHolder(
     }
 
     fun onStart() {
+        stopped = false
+        suspendHandler.removeCallbacks(suspendCheck)
+        suspended = false
         webView?.onResume()
+        if (role == Role.PLAYER) sendSticky(BridgeCommand.PlayerBackground(false))
         film?.onStart()
         refreshSignIn()
     }
@@ -440,9 +445,40 @@ class WebViewHolder(
         set(value) { field = value; film?.keepRunningInBackground = value }
 
     fun onStop() {
+        stopped = true
+        if (role == Role.PLAYER) sendSticky(BridgeCommand.PlayerBackground(true))
         if (!keepRunningInBackground && !pipActive) webView?.onPause()
+        else if (role == Role.PLAYER) suspendHandler.postDelayed(suspendCheck, SUSPEND_AFTER_MS)
         film?.onStop()
         CookieManager.getInstance().flush()
+    }
+
+    // --- battery: a paused video must not keep the page running in the background -----------------
+    private var stopped = false
+    private var suspended = false
+    private val suspendHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val suspendCheck = object : Runnable {
+        override fun run() {
+            if (!stopped || suspended) return
+            // During a call Chromium pauses the video and resumes it afterwards; a suspended page couldn't.
+            val inCall = app.getSystemService(android.media.AudioManager::class.java)?.mode != android.media.AudioManager.MODE_NORMAL
+            if (_video.value.playing || inCall) {
+                suspendHandler.postDelayed(this, SUSPEND_AFTER_MS)
+                return
+            }
+            Log.i(TAG, "[$role] paused in the background - suspending the page")
+            suspended = true
+            webView?.onPause()
+            film?.webView?.onPause()
+        }
+    }
+
+    private fun wake() {
+        Log.i(TAG, "[$role] waking the page")
+        suspended = false
+        webView?.onResume()
+        film?.webView?.onResume()
+        suspendHandler.postDelayed(suspendCheck, SUSPEND_AFTER_MS)
     }
 
     /** Requests made by YouTube's service worker bypass WebViewClient; route them through the engine too. */
@@ -640,6 +676,8 @@ class WebViewHolder(
     companion object {
         private const val TAG = "TT.WebView"
         private const val ENGINE_WAIT_MS = 3_000L
+        /** Grace time for a paused video in the background before its page is suspended. */
+        private const val SUSPEND_AFTER_MS = 60_000L
         private var serviceWorkerHooked = false
 
         /** SponsorBlock categories -> localized labels (also used by the settings screen). */

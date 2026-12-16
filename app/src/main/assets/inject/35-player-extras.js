@@ -21,22 +21,30 @@
   const QUALITY_HEIGHT = { highres: 4320, hd2880: 2880, hd2160: 2160, hd1440: 1440, hd1080: 1080, hd720: 720, large: 480, medium: 360, small: 240, tiny: 144 };
   let prefs = { quality: 'auto', speed: 1 };
   let appliedFor = '';
+  // Nobody sees the picture (screen off, app in the background): see the battery section below.
+  let background = false;
+  let range = null; // quality range set last by the app: [lowest, highest]
+  const setRange = (p, lo, hi) => { p.setPlaybackQualityRange(lo, hi); range = [lo, hi]; };
+  const prefsKey = () => currentId() + '|' + prefs.quality + '|' + prefs.speed + '|' + background;
 
   function applyPrefs(force) {
     const id = currentId();
     const p = player();
     const v = video();
     if (!id || !p || !v || isAd()) return;
-    const key = id + '|' + prefs.quality + '|' + prefs.speed;
+    const key = prefsKey();
     if (!force && key === appliedFor) return;
     let levelsMissing = false;
     try {
       const available = (p.getAvailableQualityLevels && p.getAvailableQualityLevels()) || [];
       // The requested quality, or the best available below it.
       const atMost = (want) => QUALITY_ORDER.slice(Math.max(0, QUALITY_ORDER.indexOf(want))).find((x) => available.includes(x));
-      if (prefs.quality && prefs.quality !== 'auto' && p.setPlaybackQualityRange) {
+      if (background) {
+        if (v.paused) return; // again on the next 'playing'
+        lowerQuality(p);
+      } else if (prefs.quality && prefs.quality !== 'auto' && p.setPlaybackQualityRange) {
         const q = atMost(prefs.quality) || prefs.quality;
-        p.setPlaybackQualityRange(q, q);
+        setRange(p, q, q);
       } else if (prefs.autoFloor && p.setPlaybackQualityRange) {
         // "auto": YouTube's ABR starts at 240p/360p and climbs slowly. On Wi-Fi keep a floor and
         // let it choose freely above it (up to the best level of this video).
@@ -46,8 +54,9 @@
         const best = QUALITY_ORDER.find((x) => available.includes(x) && (QUALITY_HEIGHT[x] || 0) <= screenPx * 1.1)
           || QUALITY_ORDER.slice().reverse().find((x) => available.includes(x));
         if (floor && best) {
-          p.setPlaybackQualityRange(floor, best);
-          TT.log('quality range ' + floor + '..' + best);        }
+          setRange(p, floor, best);
+          TT.log('quality range ' + floor + '..' + best);
+        }
         else levelsMissing = true; // not known yet - retried on the next 'playing'
       }
     } catch (e) { /* player not ready yet */ }
@@ -115,6 +124,63 @@
     applyPrefs(true);
   });
 
+  // --- battery: no full-quality picture while nobody sees it -----------------------------------
+  // Background playback needs only the sound, but the WebView would keep downloading and decoding
+  // e.g. 1080p60 with the screen off. The web player has no audio-only mode, so the picture drops
+  // to the smallest quality (the sound is a separate stream and stays the same).
+  const QUALITY_KEY = 'yt-player-quality';
+  let before = null; // { id, range, playing } to go back to
+  let backgroundTimer = 0;
+
+  function lowerQuality(p) {
+    if (!before) {
+      // Differs from what the app set last: the user picked it in YouTube's own menu.
+      const preferred = (p.getPreferredQuality && p.getPreferredQuality()) || 'auto';
+      before = { id: currentId(), range: range && range[1] === preferred ? range : [preferred, preferred], playing: p.getPlaybackQuality() };
+    }
+    // YouTube remembers the quality for later videos; that must not become 144p.
+    const stored = localStorage.getItem(QUALITY_KEY);
+    // One fixed level: with the screen off YouTube never acts on a mere upper limit. Costs one short
+    // gap (buffer is replaced), hence the delay before it is done.
+    p.setPlaybackQualityRange('tiny', 'tiny');
+    if (stored === null) localStorage.removeItem(QUALITY_KEY); else localStorage.setItem(QUALITY_KEY, stored);
+    TT.log('background: picture down to the lowest quality (was ' + before.range.join('..') + ')');
+  }
+
+  function restoreQuality() {
+    const p = player();
+    const v = video();
+    const b = before;
+    if (!p || !v) return;
+    const same = b.id === currentId(); // else: the next video started in the background
+    const settle = () => {
+      if (background || before !== b) return;
+      before = null;
+      if (same) setRange(p, b.range[0], b.range[1]);
+      else { setRange(p, 'auto', 'auto'); applyPrefs(true); }
+    };
+    if (Math.min(v.videoHeight, v.videoWidth) > QUALITY_HEIGHT.small) { settle(); return; } // still buffered in full quality
+    // One fixed level replaces the low-quality buffer at once; then the normal range applies again.
+    const want = same && QUALITY_HEIGHT[b.playing] ? b.playing : 'hd720';
+    const now = QUALITY_ORDER.slice(QUALITY_ORDER.indexOf(want)).find((x) => p.getAvailableQualityLevels().includes(x));
+    if (now) p.setPlaybackQualityRange(now, now);
+    setTimeout(settle, 4000);
+    TT.log('foreground: picture back to ' + now);
+  }
+
+  TT.on('player-background', (cmd) => {
+    clearTimeout(backgroundTimer);
+    if (cmd.on) {
+      // Not for a quick look at another app.
+      backgroundTimer = setTimeout(() => { background = true; applyPrefs(false); }, 15000);
+    } else if (background) {
+      background = false;
+      if (!before) return; // paused all the time: nothing was changed
+      appliedFor = prefsKey();
+      try { restoreQuality(); } catch (e) { TT.log('quality restore failed ' + e); }
+    }
+  });
+
   // --- tools from the native player sheet ----------------------------------------------------
   TT.on('player-tool', (cmd) => {
     const p = player();
@@ -130,9 +196,8 @@
       case 'speed': v.playbackRate = parseFloat(cmd.value) || 1; break;
       case 'quality':
         try {
-          if (cmd.value === 'auto') p.setPlaybackQualityRange('auto', 'auto');
-          else p.setPlaybackQualityRange(cmd.value, cmd.value);
-          appliedFor = currentId() + '|' + prefs.quality + '|' + prefs.speed; // the user's choice wins for this video
+          setRange(p, cmd.value, cmd.value);
+          appliedFor = prefsKey(); // the user's choice wins for this video
         } catch (e) { /* ignore */ }
         break;
       case 'seek-to':
