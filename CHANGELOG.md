@@ -3,6 +3,12 @@
 Every release needs a section `## <version>` here (the release workflow fails without one).
 The section becomes the GitHub release text and is shown in the app after the update.
 
+## 0.4.2
+
+Fixes.
+
+- Less battery use while the app is open: YouTube's loading spinner at the end of every list kept turning far below the screen and made the app redraw all the time; it now pauses until you scroll to it
+
 ## 0.4.1
 
 Fixes.

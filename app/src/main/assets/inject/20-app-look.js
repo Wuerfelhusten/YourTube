@@ -171,6 +171,20 @@
     }
   }).observe(root, { childList: true, subtree: true });
 
+  // --- battery: endless animations only while they can be seen ------------------------------
+  // m.youtube keeps a loading spinner turning at the end of every list, far below the screen. That
+  // alone makes the WebView produce a new frame at the display's full rate (60-120 per second), in
+  // the feed and under every video. Such animations pause until they scroll into view.
+  const seen = new IntersectionObserver((entries) => {
+    for (const e of entries) e.target.style.animationPlayState = e.isIntersecting ? '' : 'paused';
+  }, { rootMargin: '100px' });
+  document.addEventListener('animationstart', (e) => {
+    const el = e.target;
+    if (!(el instanceof HTMLElement) || e.pseudoElement) return;
+    const endless = el.getAnimations().some((a) => a.effect && a.effect.getTiming().iterations === Infinity);
+    if (endless) seen.observe(el);
+  }, true);
+
   // --- commands from the native shell ---------------------------------------------------
   if (TT) {
     // Tab bar: reuse m.youtube's (hidden) pivot items for fast in-page navigation.
