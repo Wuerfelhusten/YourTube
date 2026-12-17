@@ -104,7 +104,15 @@ jobs:
         run: ./gradlew --no-configuration-cache testDebugUnitTest
 
       - name: Build adblock snapshot
-        run: node tools/adblock/build-snapshot.mjs
+        # Downloads all filter lists; Node's fetch sometimes crashes the whole process on a closed
+        # connection (undici "assert(!this.paused)"). The script starts from scratch on every run.
+        run: |
+          for attempt in 1 2 3; do
+            if node tools/adblock/build-snapshot.mjs; then exit 0; fi
+            echo "::warning::Adblock snapshot attempt $attempt of 3 failed"
+            if [ "$attempt" -lt 3 ]; then sleep 15; fi
+          done
+          exit 1
 
       - name: Build signed release APK
         env:
