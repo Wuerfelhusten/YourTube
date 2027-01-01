@@ -3,6 +3,12 @@
 Every release needs a section `## <version>` here (the release workflow fails without one).
 The section becomes the GitHub release text and is shown in the app after the update.
 
+## 0.4.3
+
+Fixes.
+
+- GIFs now also show in the comments of Shorts and in replies to comments; there they were still missing
+
 ## 0.4.2
 
 Fixes.

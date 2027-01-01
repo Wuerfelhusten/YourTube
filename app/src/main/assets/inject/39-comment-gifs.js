@@ -34,7 +34,8 @@
     let headers = (init && init.headers) || null;
     const url = typeof input === 'string' ? input : (input && input.url) || '';
     try {
-      if (/\/youtubei\/v1\/next/.test(url)) {
+      // Watch pages load comments through next, Shorts through browse.
+      if (/\/youtubei\/v1\/(next|browse)/.test(url)) {
         if (init && typeof init.body === 'string') bodyP = Promise.resolve(init.body);
         else if (input instanceof Request) { bodyP = input.clone().arrayBuffer().then(decodeBody); headers = headers || input.headers; }
       }
@@ -42,12 +43,39 @@
     const p = origFetch.apply(this, arguments);
     const own = headers && (headers[MARK] || (headers.get && headers.get(MARK)));
     if (bodyP && !own) {
-      Promise.all([bodyP, p.then((res) => res.clone().text())]).then(([body, text]) => {
-        if (text.includes(ATTACHMENT)) lookup(url, { headers }, body);
+      // Clone at once: the page reads the original as soon as it arrives.
+      const copyP = p.then((res) => res.clone());
+      Promise.all([bodyP, copyP]).then(([body, copy]) => {
+        // browse also loads whole feeds; comments always come as a continuation.
+        if (/\/browse/.test(url) && !body.includes('"continuation"')) return;
+        return copy.text().then((text) => { if (text.includes(ATTACHMENT)) lookup(url, { headers }, body); });
       }).catch(() => {});
     }
     return p;
   };
+
+  /**
+   * Shorts comments have a page of their own per client ("FEcomment_shorts_mweb_top_level"), and the
+   * mobile one never has GIF URLs. The name sits inside the continuation token (base64 protobuf:
+   * 5 byte tag, length, then 0x12 + length + name, then the rest): swap it for the desktop name.
+   */
+  function desktopToken(token) {
+    try {
+      const raw = atob(decodeURIComponent(token).replace(/-/g, '+').replace(/_/g, '/'));
+      let i = 5, len = 0, shift = 0, b;
+      do { b = raw.charCodeAt(i++); len |= (b & 127) << shift; shift += 7; } while (b & 128);
+      if (raw.charCodeAt(i) !== 0x12 || i + len !== raw.length) return token;
+      const nameEnd = i + 2 + raw.charCodeAt(i + 1);
+      const name = raw.slice(i + 2, nameEnd);
+      if (!/^FEcomment_shorts_mweb_/.test(name)) return token;
+      const web = name.replace('_mweb_', '_web_');
+      const inner = '\x12' + String.fromCharCode(web.length) + web + raw.slice(nameEnd);
+      let size = '', n = inner.length;
+      while (n > 127) { size += String.fromCharCode((n & 127) | 128); n >>= 7; }
+      size += String.fromCharCode(n);
+      return encodeURIComponent(btoa(raw.slice(0, 5) + size + inner).replace(/\+/g, '-').replace(/\//g, '_'));
+    } catch (e) { return token; }
+  }
 
   /**
    * Asks for the same page as the desktop client. The first page of a watch page has the comments
@@ -60,6 +88,7 @@
     req.context = Object.assign({}, req.context, {
       client: Object.assign({}, client, { clientName: 'WEB', clientVersion: WEB_VERSION, platform: 'DESKTOP', clientFormFactor: 'UNKNOWN_FORM_FACTOR' }),
     });
+    if (typeof req.continuation === 'string') req.continuation = desktopToken(req.continuation);
     const headers = {};
     const src = init.headers || {};
     if (src.forEach) src.forEach((v, k) => { headers[k] = v; }); else Object.assign(headers, src);
@@ -73,8 +102,8 @@
     origFetch(url, { method: 'POST', credentials: 'include', headers, body: JSON.stringify(req) })
       .then((r) => r.text())
       .then((text) => {
-        // URLs are JSON-escaped; the comment id is part of the path.
-        const re = /https:\/\/i\.ytimg\.com\/c_exp\/([A-Za-z0-9_-]+)\/[^"\\]+(?:\\u0026[^"\\]+)*/g;
+        // URLs are JSON-escaped; the comment id is part of the path. Reply ids are "<parent>.<reply>".
+        const re = /https:\/\/i\.ytimg\.com\/c_exp\/([A-Za-z0-9_.-]+)\/[^"\\]+(?:\\u0026[^"\\]+)*/g;
         let m, found = 0;
         while ((m = re.exec(text))) {
           const u = m[0].replace(/\\u0026/g, '&');
